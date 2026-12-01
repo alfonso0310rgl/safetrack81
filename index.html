@@ -287,6 +287,14 @@
   .sb-add { width: 100%; padding: 9px; border-radius: 9px; border: 1px dashed rgba(255,230,200,0.28); background: transparent; color: var(--sidebar-text); font-size: 12px; font-weight: 700; cursor: pointer; }
   .sb-add:hover { background: rgba(255,240,220,0.06); color: #fff; }
   .sb-count { font-size: 10px; font-weight: 700; color: var(--sidebar-text2); background: rgba(255,240,220,0.08); padding: 1px 7px; border-radius: 10px; margin-left: 6px; }
+  .ver-filtri { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .ver-filtri input, .ver-filtri select { width:auto; min-width:150px; }
+  .ver-wrap { overflow-x:auto; background:#fff; border:1px solid var(--border); border-radius:var(--radius2); }
+  .ver-wrap td.num, .ver-wrap th.num { text-align:right; white-space:nowrap; }
+  .ver-wrap tr.ver-old td { opacity:.55; }
+  .ver-wrap tfoot td { font-weight:800; background:var(--bg3); }
+  .ver-imp { font-size:11px; color:var(--text3); margin-top:2px; }
+  .ver-comp { background:var(--bg3); border:1px solid var(--border2); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
   .page-title { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; color: var(--text); }
   .page-sub { font-size: 13px; color: var(--text3); margin-top: 3px; }
@@ -359,6 +367,7 @@
     </div>
     <nav class="ah-nav">
       <div class="navbox active" id="nav-home" onclick="goHome()"><span class="nb-ico">📋</span><span class="nb-t">Scadenze</span></div>
+      <div class="navbox" id="nav-verifiche" onclick="apriVerifiche()"><span class="nb-ico">⚡</span><span class="nb-t">Verifiche periodiche impianti</span><span id="verBadge"></span></div>
       <div class="navbox" id="nav-clienti" onclick="apriAdmin()" style="display:none;"><span class="nb-ico">👥</span><span class="nb-t">Clienti e abbonati</span><span id="adminBadge"></span></div>
       <div class="navbox" id="nav-dati" onclick="apriDati()"><span class="nb-ico">📦</span><span class="nb-t">Importa / Esporta</span></div>
     </nav>
@@ -399,6 +408,7 @@
     <div id="globalDashboard" style="display:none;flex-direction:column;">
       <div class="content" id="globalContent"></div>
     </div>
+    <div id="verifichePage" style="display:none;" class="content"></div>
     <div id="datiPage" style="display:none;" class="content">
       <div class="page-head"><div><div class="page-title">Importa / Esporta</div><div class="page-sub">Backup e trasferimento dei dati del gestionale</div></div></div>
       <div class="dati-grid">
@@ -604,10 +614,10 @@ let currentPage='home';
 function mostraPagina(nome){
   currentPage=nome;
   if(nome!=='azienda'){ currentCompanyId=null; }
-  ['emptyState','companyView','globalDashboard','datiPage','clientiPage'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
-  const show={dati:'datiPage',clienti:'clientiPage'}[nome];
+  ['emptyState','companyView','globalDashboard','datiPage','clientiPage','verifichePage'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
+  const show={dati:'datiPage',clienti:'clientiPage',verifiche:'verifichePage'}[nome];
   if(show) document.getElementById(show).style.display='block';
-  ['home','clienti','dati'].forEach(n=>{ const e=document.getElementById('nav-'+n); if(e) e.classList.toggle('active',n===nome); });
+  ['home','clienti','dati','verifiche'].forEach(n=>{ const e=document.getElementById('nav-'+n); if(e) e.classList.toggle('active',n===nome); });
   renderSidebar();
   const m=document.querySelector('.main'); if(m) m.scrollTop=0;
 }
@@ -1089,6 +1099,191 @@ function renderGlobalDash(){
   el.querySelectorAll('.hz-note textarea').forEach(t=>{ if(t.value){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; } });
 }
 
+// ============ VERIFICHE PERIODICHE IMPIANTI ============
+const TIPI_VER=['Impianto di messa a terra','Scariche atmosferiche','Luoghi con pericolo di esplosione','Apparecchi di sollevamento','Ascensori e montacarichi','Apparecchi a pressione'];
+let VER={lista:[],caricate:false,q:'',anno:'',tipo:'',stato:'',errore:''};
+function verNum(x){ if(x===null||x===undefined||x==='') return null; const n=parseFloat(String(x).replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); return isNaN(n)?null:n; }
+function fEuro(n){ return (n===null||n===undefined)?'—':Number(n).toLocaleString('it-IT',{style:'currency',currency:'EUR'}); }
+function verKey(x){ return String(x||'').trim().toLowerCase(); }
+function verCompenso(r){ const i=verNum(r.importo), p=verNum(r.percentuale); return (i===null||p===null)?null:Math.round(i*p)/100; }
+function verRinnovata(r){
+  if(!verKey(r.codice)) return false;
+  return VER.lista.some(x=>x.id!==r.id&&verKey(x.codice)===verKey(r.codice)&&verKey(x.azienda)===verKey(r.azienda)&&String(x.dataVerifica||'')>String(r.dataVerifica||''));
+}
+function verStato(r){
+  if(verRinnovata(r)) return 'rinnovata';
+  const d=daysUntil(r.scadenza); if(d===null) return 'nd';
+  return d<0?'scaduta':d<=30?'inscadenza':'ok';
+}
+async function caricaVerifiche(){
+  VER.lista=[]; VER.caricate=false; VER.errore='';
+  if(!SYNC.spazio) return;
+  const sid=SYNC.spazio;
+  try{
+    const {data,error}=await sb.from('verifiche').select('id,dati').eq('spazio_id',sid);
+    if(error) throw error;
+    if(sid!==SYNC.spazio) return;
+    VER.lista=(data||[]).map(r=>({...r.dati,id:r.id})); VER.caricate=true;
+  }catch(e){ VER.errore=erroreIT(e); console.warn('Verifiche non caricate',e); }
+  aggiornaBadgeVerifiche();
+  if(currentPage==='verifiche') renderVerifiche();
+}
+function aggiornaBadgeVerifiche(){
+  const b=document.getElementById('verBadge'); if(!b) return;
+  const n=VER.lista.filter(r=>{ const s=verStato(r); return s==='scaduta'||s==='inscadenza'; }).length;
+  b.innerHTML=n?`<span class="nav-badge" title="${n} verifiche scadute o in scadenza entro 30 giorni">${n}</span>`:'';
+}
+function apriVerifiche(){
+  mostraPagina('verifiche'); renderVerifiche();
+  caricaVerifiche();   // ricarica per vedere anche le modifiche dei colleghi
+}
+function renderVerifiche(){
+  const el=document.getElementById('verifichePage'); if(!el) return;
+  const foc=document.activeElement&&document.activeElement.id==='ver_q';
+  const anni=[...new Set(VER.lista.map(r=>String(r.dataVerifica||'').slice(0,4)).filter(Boolean))].sort().reverse();
+  const tipi=[...new Set(VER.lista.map(r=>r.tipo).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'it'));
+  const q=normTxt(VER.q);
+  const lista=VER.lista.filter(r=>{
+    if(VER.anno&&String(r.dataVerifica||'').slice(0,4)!==VER.anno) return false;
+    if(VER.tipo&&r.tipo!==VER.tipo) return false;
+    const st=verStato(r);
+    if(VER.stato==='dafare'&&!(st==='scaduta'||st==='inscadenza')) return false;
+    if(VER.stato==='attive'&&st==='rinnovata') return false;
+    if(VER.stato==='noninc'&&r.incassato) return false;
+    if(VER.stato&&!['dafare','attive','noninc'].includes(VER.stato)&&st!==VER.stato) return false;
+    if(q&&!q.split(/\s+/).every(w=>normTxt([r.azienda,r.tipo,r.codice,r.ubicazione,r.note].join(' ')).includes(w))) return false;
+    return true;
+  });
+  const ord={scaduta:0,inscadenza:1,ok:2,nd:3,rinnovata:4};
+  lista.sort((a,b)=>(ord[verStato(a)]-ord[verStato(b)])||String(a.scadenza||'9').localeCompare(String(b.scadenza||'9'))||String(a.azienda||'').localeCompare(String(b.azienda||''),'it'));
+  const nSc=VER.lista.filter(r=>verStato(r)==='scaduta').length, nIn=VER.lista.filter(r=>verStato(r)==='inscadenza').length;
+  const annoK=VER.anno||String(new Date().getFullYear());
+  const dellAnno=VER.lista.filter(r=>String(r.dataVerifica||'').slice(0,4)===annoK);
+  const somma=(arr,f)=>arr.reduce((t,r)=>t+(f(r)||0),0);
+  const compAnno=somma(dellAnno,verCompenso), impAnno=somma(dellAnno,r=>verNum(r.importo)), daInc=somma(dellAnno.filter(r=>!r.incassato),verCompenso);
+  const kpi=(ico,bg,col,v,l)=>`<div class="kpi"><div class="kpi-ico" style="background:${bg};color:${col};">${ico}</div><div><div class="kpi-v" style="color:${col};">${v}</div><div class="kpi-l">${l}</div></div></div>`;
+  const chip=r=>{ const st=verStato(r); if(st==='rinnovata') return '<span class="chip cx">↻ Rinnovata</span>'; return statusChip(r.scadenza); };
+  const opt=(val,txt,sel)=>`<option value="${escH(val)}" ${sel===val?'selected':''}>${escH(txt)}</option>`;
+  const righe=lista.map(r=>{ const c=verCompenso(r), st=verStato(r); return `<tr class="${st==='rinnovata'?'ver-old':''}">
+    <td><strong>${escH(r.azienda||'—')}</strong>${r.ubicazione?`<div class="ver-imp">📍 ${escH(r.ubicazione)}</div>`:''}</td>
+    <td>${escH(r.tipo||'—')}${r.codice?`<div class="ver-imp">Cod. ${escH(r.codice)}</div>`:''}</td>
+    <td style="white-space:nowrap;">${fDate(r.dataVerifica)}</td>
+    <td style="white-space:nowrap;">${fDate(r.scadenza)}<div style="margin-top:3px;">${chip(r)}</div></td>
+    <td class="num">${fEuro(verNum(r.importo))}</td>
+    <td class="num">${verNum(r.percentuale)===null?'—':String(verNum(r.percentuale)).replace('.',',')+'%'}</td>
+    <td class="num"><strong>${fEuro(c)}</strong></td>
+    <td style="text-align:center;"><input type="checkbox" style="width:auto;" title="Compenso incassato" ${r.incassato?'checked':''} onchange="verIncassato('${r.id}',this.checked)"></td>
+    <td style="white-space:nowrap;text-align:right;">${st!=='rinnovata'?`<button class="ab" title="Registra la nuova verifica di questo impianto" onclick="openModal('verifica','rinnova:${r.id}')">↻</button>`:''}<button class="ab" title="Modifica" onclick="openModal('verifica','${r.id}')">✎</button><button class="ab del" title="Elimina" onclick="eliminaVerifica('${r.id}')">✕</button></td></tr>`; }).join('');
+  const totI=somma(lista,r=>verNum(r.importo)), totC=somma(lista,verCompenso), totInc=somma(lista.filter(r=>r.incassato),verCompenso);
+  el.innerHTML=`<div class="page-head"><div><div class="page-title">Verifiche periodiche impianti</div><div class="page-sub">Messa a terra, scariche atmosferiche, sollevamento, ascensori… con scadenze e compensi</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-secondary" onclick="esportaVerifiche()">⬇️ Esporta Excel</button><button class="btn btn-primary" onclick="openModal('verifica')">+ Nuova verifica</button></div></div>
+  ${VER.errore?`<div class="info-hint" style="color:var(--red);">Impossibile caricare le verifiche: ${escH(VER.errore)}</div>`:''}
+  <div class="kpis">
+    ${kpi('⛔','var(--red-soft)','var(--red)',nSc,'Verifiche scadute')}
+    ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni')}
+    ${kpi('💶','#eef4e8','var(--green)',fEuro(compAnno),`Compensi ${annoK} · su ${fEuro(impAnno)} di verifiche${daInc?` · da incassare ${fEuro(daInc)}`:''}`)}
+  </div>
+  <div class="ver-filtri">
+    <input type="text" id="ver_q" placeholder="🔎 Cerca azienda, codice impianto…" value="${escH(VER.q)}" oninput="VER.q=this.value;renderVerifiche()" style="flex:1;min-width:220px;">
+    <select onchange="VER.anno=this.value;renderVerifiche()">${opt('','Tutti gli anni',VER.anno)}${anni.map(a=>opt(a,'Anno '+a,VER.anno)).join('')}</select>
+    <select onchange="VER.tipo=this.value;renderVerifiche()">${opt('','Tutti gli impianti',VER.tipo)}${tipi.map(t=>opt(t,t,VER.tipo)).join('')}</select>
+    <select onchange="VER.stato=this.value;renderVerifiche()">${[['','Tutte'],['dafare','Scadute + in scadenza'],['scaduta','Scadute'],['inscadenza','In scadenza'],['ok','In regola'],['attive','Escludi rinnovate'],['rinnovata','Solo rinnovate'],['noninc','Compenso da incassare']].map(([k,t])=>opt(k,t,VER.stato)).join('')}</select>
+  </div>
+  ${!VER.caricate&&!VER.errore&&!VER.lista.length?'<div style="padding:24px;color:var(--text3);">Caricamento…</div>':
+   lista.length===0?`<div class="all-ok"><div class="all-ok-i">⚡</div><div style="font-size:17px;font-weight:800;">${VER.lista.length?'Nessuna verifica con questi filtri':'Nessuna verifica registrata'}</div><div style="font-size:13px;color:var(--text3);margin-top:6px;">${VER.lista.length?'Cambia la ricerca o i filtri.':'Aggiungi la prima con "+ Nuova verifica".'}</div></div>`:
+  `<div class="ver-wrap"><table><thead><tr><th>Azienda</th><th>Impianto</th><th>Data verifica</th><th>Scadenza</th><th class="num">Importo</th><th class="num">%</th><th class="num">Compenso</th><th title="Compenso incassato">Incassato</th><th></th></tr></thead>
+  <tbody>${righe}</tbody>
+  <tfoot><tr><td colspan="4">Totale (${lista.length} ${lista.length===1?'verifica':'verifiche'})</td><td class="num">${fEuro(totI)}</td><td></td><td class="num">${fEuro(totC)}</td><td colspan="2" style="font-weight:600;font-size:12px;">incassato ${fEuro(totInc)}</td></tr></tfoot></table></div>`}`;
+  if(foc){ const i=document.getElementById('ver_q'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
+}
+function mVerifica(arg){
+  let r={}, titolo='⚡ Nuova verifica periodica', id='';
+  const ultima=[...VER.lista].sort((a,b)=>String(b.creato||'').localeCompare(String(a.creato||'')))[0];
+  if(arg&&String(arg).startsWith('rinnova:')){
+    const o=VER.lista.find(x=>x.id===String(arg).slice(8))||{};
+    r={azienda:o.azienda,tipo:o.tipo,codice:o.codice,ubicazione:o.ubicazione,anniValidita:o.anniValidita,importo:o.importo,percentuale:o.percentuale,dataVerifica:new Date().toISOString().slice(0,10)};
+    r.scadenza=addYears(r.dataVerifica,r.anniValidita); titolo='↻ Nuova verifica — stesso impianto';
+  } else if(arg){ r=VER.lista.find(x=>x.id===arg)||{}; id=arg; titolo='✎ Modifica verifica'; }
+  else { r={percentuale:ultima?ultima.percentuale:'',dataVerifica:new Date().toISOString().slice(0,10)}; }
+  const nomi=[...new Set([...db.aziende.map(c=>c.nome),...VER.lista.map(x=>x.azienda)].filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'it'));
+  const tipi=[...new Set([...TIPI_VER,...VER.lista.map(x=>x.tipo).filter(Boolean)])];
+  const num=x=>{ const n=verNum(x); return n===null?'':String(n).replace('.',','); };
+  return `<button class="mc" onclick="closeModal()">✕</button>
+  <h3>${titolo}</h3>
+  <div class="fg"><label>Azienda *</label><input type="text" id="vf_az" list="vf_az_l" value="${escH(r.azienda||'')}" placeholder="Scrivi o scegli l'azienda"><datalist id="vf_az_l">${nomi.map(n=>`<option value="${escH(n)}">`).join('')}</datalist></div>
+  <div class="fr"><div><label>Tipo impianto</label><input type="text" id="vf_tipo" list="vf_tipo_l" value="${escH(r.tipo||'')}" placeholder="es. Impianto di messa a terra" onchange="verTipoCambiato()"><datalist id="vf_tipo_l">${tipi.map(n=>`<option value="${escH(n)}">`).join('')}</datalist></div>
+    <div><label>Codice impianto / matricola</label><input type="text" id="vf_cod" value="${escH(r.codice||'')}"></div></div>
+  <div class="fg"><label>Ubicazione impianto (facoltativa)</label><input type="text" id="vf_ub" value="${escH(r.ubicazione||'')}" placeholder="es. Via Roma 12, Salerno"></div>
+  <div class="fr"><div><label>Data verifica *</label><input type="date" id="vf_data" value="${escH(r.dataVerifica||'')}" onchange="calcScad('vf_data','vf_anni','vf_scad')"></div>
+    <div><label>Anni validità</label><input type="number" id="vf_anni" min="1" max="20" value="${escH(r.anniValidita||'')}" oninput="this.dataset.toccato='1';calcScad('vf_data','vf_anni','vf_scad')"></div></div>
+  <div class="fg"><label>Scadenza prossima verifica</label><input type="date" id="vf_scad" value="${escH(r.scadenza||'')}"></div>
+  <div class="info-hint">Data verifica + anni di validità → la scadenza si calcola da sola (puoi comunque correggerla).</div>
+  <div class="fr"><div><label>Importo totale verifica (€)</label><input type="text" inputmode="decimal" id="vf_imp" value="${num(r.importo)}" placeholder="es. 250" oninput="verAggComp()"></div>
+    <div><label>Tua percentuale (%)</label><input type="text" inputmode="decimal" id="vf_perc" value="${num(r.percentuale)}" placeholder="es. 30" oninput="verAggComp()"></div></div>
+  <div class="ver-comp" id="vf_comp"></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text2);text-transform:none;letter-spacing:normal;font-weight:400;cursor:pointer;margin-bottom:14px;"><input type="checkbox" id="vf_inc" style="width:auto;" ${r.incassato&&id?'checked':''}> Compenso già incassato</label>
+  <div class="fg"><label>Note</label><textarea id="vf_note" rows="2" style="resize:vertical;">${escH(id?(r.note||''):'')}</textarea></div>
+  <div class="fa"><button class="btn btn-secondary" onclick="closeModal()">Annulla</button><button class="btn btn-primary" id="vf_salva" onclick="salvaVerifica('${id}')">Salva</button></div>`;
+}
+function verAggComp(){
+  const el=document.getElementById('vf_comp'); if(!el) return;
+  const c=verCompenso({importo:v('vf_imp'),percentuale:v('vf_perc')});
+  el.innerHTML=c===null?'Inserisci importo e percentuale: il tuo compenso si calcola in automatico.':`Il tuo compenso: <strong>${fEuro(c)}</strong>`;
+}
+function verTipoCambiato(){
+  const a=document.getElementById('vf_anni'); if(!a||a.dataset.toccato==='1') return;
+  const t=verKey(v('vf_tipo')); if(!t) return;
+  const prec=VER.lista.filter(x=>verKey(x.tipo)===t&&x.anniValidita).sort((x,y)=>String(y.dataVerifica||'').localeCompare(String(x.dataVerifica||'')))[0];
+  if(prec){ a.value=prec.anniValidita; calcScad('vf_data','vf_anni','vf_scad'); }
+}
+async function salvaVerifica(id){
+  const azienda=v('vf_az'), data=v('vf_data');
+  if(!azienda){ alert('Inserisci l\'azienda.'); return; }
+  if(!data){ alert('Inserisci la data della verifica.'); return; }
+  const imp=verNum(v('vf_imp')), perc=verNum(v('vf_perc'));
+  if(v('vf_imp')&&imp===null){ alert('Importo non valido.'); return; }
+  if(v('vf_perc')&&(perc===null||perc<0||perc>100)){ alert('Percentuale non valida (0-100).'); return; }
+  const anni=parseInt(v('vf_anni'))||null;
+  const vecchia=id?VER.lista.find(x=>x.id===id):null;
+  const dati={azienda,tipo:v('vf_tipo'),codice:v('vf_cod'),ubicazione:v('vf_ub'),dataVerifica:data,anniValidita:anni,
+    scadenza:v('vf_scad')||(anni?addYears(data,anni):''),importo:imp,percentuale:perc,compenso:verCompenso({importo:imp,percentuale:perc}),
+    incassato:document.getElementById('vf_inc').checked,note:v('vf_note'),creato:(vecchia&&vecchia.creato)||new Date().toISOString()};
+  const b=document.getElementById('vf_salva'); if(b){ b.disabled=true; b.textContent='Salvataggio…'; }
+  const nid=id||genId();
+  const {error}=id?await sb.from('verifiche').update({dati}).eq('spazio_id',SYNC.spazio).eq('id',id)
+                  :await sb.from('verifiche').insert({spazio_id:SYNC.spazio,id:nid,dati});
+  if(error){ if(b){ b.disabled=false; b.textContent='Salva'; } alert('Salvataggio non riuscito: '+erroreIT(error)); return; }
+  const rec={...dati,id:nid};
+  if(id) VER.lista=VER.lista.map(x=>x.id===id?rec:x); else VER.lista.push(rec);
+  closeModal(); aggiornaBadgeVerifiche(); renderVerifiche();
+}
+async function verIncassato(id,on){
+  const r=VER.lista.find(x=>x.id===id); if(!r) return;
+  const dati={...r,incassato:on}; delete dati.id;
+  const {error}=await sb.from('verifiche').update({dati}).eq('spazio_id',SYNC.spazio).eq('id',id);
+  if(error){ alert('Salvataggio non riuscito: '+erroreIT(error)); renderVerifiche(); return; }
+  r.incassato=on; renderVerifiche();
+}
+async function eliminaVerifica(id){
+  const r=VER.lista.find(x=>x.id===id); if(!r) return;
+  if(!confirm(`Eliminare definitivamente la verifica di ${r.azienda||''} del ${fDate(r.dataVerifica)}?`)) return;
+  const {error}=await sb.from('verifiche').delete().eq('spazio_id',SYNC.spazio).eq('id',id);
+  if(error){ alert('Eliminazione non riuscita: '+erroreIT(error)); return; }
+  VER.lista=VER.lista.filter(x=>x.id!==id); aggiornaBadgeVerifiche(); renderVerifiche();
+}
+async function esportaVerifiche(){
+  if(!VER.lista.length){ alert('Nessuna verifica da esportare.'); return; }
+  try{ await caricaSheetJS(); }catch(e){ alert('Impossibile preparare il file Excel: controlla la connessione.'); return; }
+  const stTxt={scaduta:'Scaduta',inscadenza:'In scadenza',ok:'In regola',nd:'Senza scadenza',rinnovata:'Rinnovata'};
+  const dt=s=>s?new Date(s+'T00:00:00'):'';
+  const righe=[...VER.lista].sort((a,b)=>String(a.azienda||'').localeCompare(String(b.azienda||''),'it')||String(a.dataVerifica||'').localeCompare(String(b.dataVerifica||'')))
+    .map(r=>[r.azienda||'',r.tipo||'',r.codice||'',r.ubicazione||'',dt(r.dataVerifica),r.anniValidita||'',dt(r.scadenza),stTxt[verStato(r)],verNum(r.importo),verNum(r.percentuale),verCompenso(r),r.incassato?'Sì':'No',r.note||'']);
+  const ws=XLSX.utils.aoa_to_sheet([['Azienda','Tipo impianto','Codice impianto','Ubicazione','Data verifica','Anni validità','Scadenza','Stato','Importo €','Percentuale %','Compenso €','Incassato','Note'],...righe],{cellDates:true,dateNF:'dd/mm/yyyy'});
+  ws['!cols']=[30,28,16,26,13,8,13,13,12,10,12,10,30].map(w=>({wch:w}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Verifiche impianti');
+  XLSX.writeFile(wb,'verifiche_impianti_'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+
 // MODALI
 function openModal(type,extra){
   document.getElementById('modalOverlay').style.display='flex';
@@ -1108,6 +1303,7 @@ function openModal(type,extra){
   else if(type==='formazioneGruppo') el.innerHTML=mFormazioneGruppo(extra);
   else if(type==='altroCorso') el.innerHTML=mAltroCorso();
   else if(type==='altroCorsoGruppo') el.innerHTML=mAltroCorsoGruppo();
+  else if(type==='verifica'){ el.innerHTML=mVerifica(extra); verAggComp(); }
 }
 function closeModal(){if(typeof TG_TIMER!=='undefined'&&TG_TIMER){clearInterval(TG_TIMER);TG_TIMER=null;}document.getElementById('modalOverlay').style.display='none'; if(SYNC.uiPending&&!staModificando()){SYNC.uiPending=false;refreshUI();}}
 function closeModalOutside(e){if(e.target===document.getElementById('modalOverlay'))closeModal();}
@@ -1641,6 +1837,7 @@ async function apriSpazio(sid){
   await flush();                       // salva eventuali dati aggiornati dalla migrazione
   allineaScadenze(scadSalvate);        // prepara l'elenco scadenze per gli avvisi email
   sottoscriviCambi(sid);
+  caricaVerifiche();
   try{ await backupGiornaliero(); }catch(e){ console.warn('Backup giornaliero non riuscito',e); }
   SYNC.lastOk=new Date(); setStato('ok');
   currentCompanyId=null; renderSpazioBox(); bannerScadenza(); refreshUI();
@@ -1805,7 +2002,7 @@ function staModificando(){
   const a=document.activeElement; return !!(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'||a.tagName==='SELECT'));
 }
 function refreshUI(){
-  if(currentPage==='dati'||currentPage==='clienti'){ renderSidebar(); return; }
+  if(currentPage==='dati'||currentPage==='clienti'||currentPage==='verifiche'){ renderSidebar(); return; }
   if(currentCompanyId&&getCompany()){ renderSidebar(); renderTab(); }
   else goHome();
 }

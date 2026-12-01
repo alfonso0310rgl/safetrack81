@@ -546,6 +546,27 @@ begin
     '<div style="font-family:Arial,sans-serif;font-size:14px;">✅ Gli avvisi email di <strong>SafeTrack 81</strong> funzionano correttamente.</div>');
 end $$;
 
+-- ---------- VERIFICHE PERIODICHE IMPIANTI ----------
+create table if not exists public.verifiche (
+  spazio_id     uuid not null references public.spazi(id) on delete cascade,
+  id            text not null,
+  dati          jsonb not null,
+  creato_il     timestamptz not null default now(),
+  aggiornato_il timestamptz not null default now(),
+  aggiornato_da uuid,
+  primary key (spazio_id, id)
+);
+drop trigger if exists trg_timbra_verifica on public.verifiche;
+create trigger trg_timbra_verifica before insert or update on public.verifiche
+  for each row execute function public.timbra_azienda();
+alter table public.verifiche enable row level security;
+drop policy if exists verifiche_tutto on public.verifiche;
+create policy verifiche_tutto on public.verifiche for all to authenticated
+  using (public.is_membro(spazio_id) and public.spazio_attivo(spazio_id))
+  with check (public.is_membro(spazio_id) and public.spazio_attivo(spazio_id));
+revoke all on public.verifiche from anon;
+grant select, insert, update, delete on public.verifiche to authenticated;
+
 create or replace function public.invia_avvisi_scadenze() returns integer
 language plpgsql security definer set search_path = public as $$
 declare
@@ -569,6 +590,20 @@ begin
         from public.aziende a
         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.scadenze) = 'array' then a.scadenze else '[]'::jsonb end) e
         where a.spazio_id = sp.id
+        union all
+        -- verifiche periodiche impianti (esclusa quella già rinnovata da una verifica più recente sullo stesso impianto)
+        select 'V' || v.id, v.dati->>'azienda',
+               'Verifica periodica ' || coalesce(nullif(v.dati->>'tipo', ''), 'impianto')
+                 || coalesce(' — cod. ' || nullif(v.dati->>'codice', ''), ''),
+               null, public.st81_data(v.dati->>'scadenza')
+        from public.verifiche v
+        where v.spazio_id = sp.id
+          and not exists (select 1 from public.verifiche w
+                          where w.spazio_id = v.spazio_id and w.id <> v.id
+                            and coalesce(w.dati->>'codice', '') <> ''
+                            and lower(trim(w.dati->>'codice')) = lower(trim(v.dati->>'codice'))
+                            and lower(trim(coalesce(w.dati->>'azienda', ''))) = lower(trim(coalesce(v.dati->>'azienda', '')))
+                            and coalesce(w.dati->>'dataVerifica', '') > coalesce(v.dati->>'dataVerifica', ''))
       ), y as (
         select *, (data - current_date) as giorni,
                case when data < current_date then 0 when data - current_date <= 7 then 7 else 30 end as soglia,
