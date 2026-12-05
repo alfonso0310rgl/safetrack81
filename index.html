@@ -541,6 +541,8 @@ function addYears(ds, anni) { if(!ds||!anni) return ''; const d=new Date(ds); d.
 
 // UTILS
 function daysUntil(ds) { if(!ds) return null; const d=new Date(ds); const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
+function chipDip(dip,ds){ return dip&&dip.attivo===false?'<span class="chip cx" title="Lavoratore non più in forza: nessun avviso">○ Non in forza</span>':statusChip(ds); }
+function rigaDip(dip){ return dip&&dip.attivo===false?' style="opacity:.55;"':''; }
 function statusChip(ds) {
   const d=daysUntil(ds);
   if(d===null) return '<span class="chip cx">N/D</span>';
@@ -577,6 +579,8 @@ function getAllDeadlines(c){
     out.push({label,date,days:daysUntil(date),persona:persona||null,anniValidita:anni||null,tab,modal,extra:extra||''});
   };
   const dn=id=>{const d=(c.dipendenti||[]).find(x=>x.id===id);return d?d.nome+' '+d.cognome:null;};
+  // i lavoratori non più in forza non generano scadenze
+  const fuori=id=>{const d=(c.dipendenti||[]).find(x=>x.id===id);return !!d&&d.attivo===false;};
   if(c.rspp){
     add('Nomina RSPP',c.rspp.nominaScadenza,c.rspp.nome,'documenti','persona','rspp',null);
     add('Attestato RSPP',c.rspp.attestatoScadenza,c.rspp.nome,'documenti','persona','rspp',c.rspp.attestatoAnni);
@@ -595,9 +599,9 @@ function getAllDeadlines(c){
     if(c[k]) add(l,c[k].scadenza,null,'documenti','docSemplice',k,null);
   });
   (c.altriDocumenti||[]).forEach(d=>add(d.nome,d.scadenza,null,'documenti','editRecord','altroDoc:'+d.id,null));
-  (c.formazione||[]).forEach(f=>add(f.tipo+(f.livello?` (${f.livello})`:''),f.scadenza,dn(f.dipendenteId),'formazione','editRecord','formazione:'+f.id,f.anniValidita));
-  (c.idoneitaMedica||[]).forEach(i=>add('Idoneità Medica',i.scadenza,dn(i.dipendenteId),'documenti','editRecord','idoneita:'+i.id,i.anniValidita));
-  (c.altriCorsi||[]).forEach(f=>add(f.nome,f.scadenza,dn(f.dipendenteId),'formazione','editRecord','altroCorso:'+f.id,f.anniValidita));
+  (c.formazione||[]).forEach(f=>!fuori(f.dipendenteId)&&add(f.tipo+(f.livello?` (${f.livello})`:''),f.scadenza,dn(f.dipendenteId),'formazione','editRecord','formazione:'+f.id,f.anniValidita));
+  (c.idoneitaMedica||[]).forEach(i=>!fuori(i.dipendenteId)&&add('Idoneità Medica',i.scadenza,dn(i.dipendenteId),'documenti','editRecord','idoneita:'+i.id,i.anniValidita));
+  (c.altriCorsi||[]).forEach(f=>!fuori(f.dipendenteId)&&add(f.nome,f.scadenza,dn(f.dipendenteId),'formazione','editRecord','altroCorso:'+f.id,f.anniValidita));
   out.sort((a,b)=>a.days-b.days);
   return out;
 }
@@ -782,7 +786,7 @@ function idoneitaSec(c){
       <span class="sa open">▶</span></div></div>
     <div style="display:block;">
       ${list.length===0?'<div class="no-items">Nessuna idoneità inserita.</div>':`<table><thead><tr><th>Dipendente</th><th>Data Visita</th><th>Anni Valid.</th><th>Scadenza</th><th>Stato</th><th>Note</th><th></th></tr></thead>
-      <tbody>${list.map(i=>{const dip=(c.dipendenti||[]).find(d=>d.id===i.dipendenteId);return`<tr><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td>${fDate(i.dataVisita)}</td><td>${i.anniValidita||'—'}</td><td>${fDate(i.scadenza)}</td><td>${statusChip(i.scadenza)}</td><td style="color:var(--text3);font-size:12px;">${i.note||'—'}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','idoneita:${i.id}')">✎</button> <button class="ab del" onclick="deleteIdoneita('${i.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
+      <tbody>${list.map(i=>{const dip=(c.dipendenti||[]).find(d=>d.id===i.dipendenteId);return`<tr${rigaDip(dip)}><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td>${fDate(i.dataVisita)}</td><td>${i.anniValidita||'—'}</td><td>${fDate(i.scadenza)}</td><td>${chipDip(dip,i.scadenza)}</td><td style="color:var(--text3);font-size:12px;">${i.note||'—'}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','idoneita:${i.id}')">✎</button> <button class="ab del" onclick="deleteIdoneita('${i.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
     </div></div>`;
 }
 function deleteIdoneita(id){const c=getCompany();c.idoneitaMedica=(c.idoneitaMedica||[]).filter(i=>i.id!==id);saveDb();renderTab();}
@@ -847,7 +851,7 @@ function formSec(c,tipo,icon){
       <span class="sa open">▶</span></div></div>
     <div style="display:block;">
       ${items.length===0?`<div class="no-items">Nessuna formazione ${tipo} inserita.</div>`:`<table><thead><tr><th>Dipendente</th><th>Livello</th><th>Data Corso</th><th>Anni Valid.</th><th>Scadenza</th><th>Stato</th><th></th></tr></thead>
-      <tbody>${items.map(f=>{const dip=(c.dipendenti||[]).find(d=>d.id===f.dipendenteId);return`<tr><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td><span class="chip cb">${f.livello||'—'}</span></td><td>${fDate(f.dataCorso)}</td><td>${f.anniValidita||'—'}</td><td>${fDate(f.scadenza)}</td><td>${statusChip(f.scadenza)}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','formazione:${f.id}')">✎</button> <button class="ab del" onclick="deleteForm('${f.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
+      <tbody>${items.map(f=>{const dip=(c.dipendenti||[]).find(d=>d.id===f.dipendenteId);return`<tr${rigaDip(dip)}><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td><span class="chip cb">${f.livello||'—'}</span></td><td>${fDate(f.dataCorso)}</td><td>${f.anniValidita||'—'}</td><td>${fDate(f.scadenza)}</td><td>${chipDip(dip,f.scadenza)}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','formazione:${f.id}')">✎</button> <button class="ab del" onclick="deleteForm('${f.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
     </div></div>`;
 }
 function altriSec(c){
@@ -860,7 +864,7 @@ function altriSec(c){
       <span class="sa open">▶</span></div></div>
     <div style="display:block;">
       ${items.length===0?'<div class="no-items">Nessun altro corso inserito.</div>':`<table><thead><tr><th>Dipendente</th><th>Nome Corso</th><th>Data Corso</th><th>Anni Valid.</th><th>Scadenza</th><th>Stato</th><th></th></tr></thead>
-      <tbody>${items.map(f=>{const dip=(c.dipendenti||[]).find(d=>d.id===f.dipendenteId);return`<tr><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td>${f.nome}</td><td>${fDate(f.dataCorso)}</td><td>${f.anniValidita||'—'}</td><td>${fDate(f.scadenza)}</td><td>${statusChip(f.scadenza)}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','altroCorso:${f.id}')">✎</button> <button class="ab del" onclick="deleteAltro('${f.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
+      <tbody>${items.map(f=>{const dip=(c.dipendenti||[]).find(d=>d.id===f.dipendenteId);return`<tr${rigaDip(dip)}><td>${dip?dip.nome+' '+dip.cognome:'—'}</td><td>${f.nome}</td><td>${fDate(f.dataCorso)}</td><td>${f.anniValidita||'—'}</td><td>${fDate(f.scadenza)}</td><td>${chipDip(dip,f.scadenza)}</td><td style="white-space:nowrap;"><button class="ab" onclick="openModal('editRecord','altroCorso:${f.id}')">✎</button> <button class="ab del" onclick="deleteAltro('${f.id}')">✕</button></td></tr>`;}).join('')}</tbody></table>`}
     </div></div>`;
 }
 function deleteForm(id){const c=getCompany();c.formazione=(c.formazione||[]).filter(f=>f.id!==id);saveDb();renderTab();}
