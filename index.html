@@ -295,6 +295,17 @@
   .ver-wrap tfoot td { font-weight:800; background:var(--bg3); }
   .ver-imp { font-size:11px; color:var(--text3); margin-top:2px; }
   .ver-comp { background:var(--bg3); border:1px solid var(--border2); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
+  .hv-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 14px; }
+  .hv-tab { border:1px solid var(--border2); background:#fff; color:var(--text2); border-radius:999px; padding:7px 14px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
+  .hv-tab.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .hv-n { display:inline-block; min-width:20px; padding:0 6px; border-radius:999px; background:rgba(0,0,0,.08); font-size:11px; margin-left:4px; }
+  .hv-tab.on .hv-n { background:rgba(255,255,255,.25); }
+  .btn-incorso { border:1px solid #2563eb; background:#eff6ff; color:#1d4ed8; border-radius:7px; padding:4px 10px; font-size:11px; font-weight:800; cursor:pointer; font-family:inherit; white-space:nowrap; }
+  .btn-incorso:hover { background:#2563eb; color:#fff; }
+  .btn-incorso.fatto { border-color:var(--border2); background:var(--bg3); color:var(--text2); }
+  .hz-dal { font-size:11px; font-weight:600; color:#1d4ed8; margin-left:8px; }
+  .sb-tag { margin-left:auto; font-size:11px; padding-left:6px; }
+  .sosp-bar { display:flex; gap:12px; align-items:flex-start; background:var(--bg4); border:1px solid var(--border2); border-radius:var(--radius2); padding:12px 16px; margin-bottom:12px; color:var(--text2); }
   .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
   .page-title { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; color: var(--text); }
   .page-sub { font-size: 13px; color: var(--text3); margin-top: 3px; }
@@ -401,7 +412,7 @@
           <div class="tab" onclick="switchTab('formazione')" id="tab-formazione">Formazione</div>
           <div class="tab" onclick="switchTab('notifiche')" id="tab-notifiche">🔔 Scadenze</div>
         </div>
-        <div class="topbar-actions"><button class="btn btn-danger" onclick="deleteCompany()">Elimina Azienda</button></div>
+        <div class="topbar-actions"><button class="btn btn-secondary" id="btnSospendi" onclick="toggleSospesa()">⏸ In sospeso</button><button class="btn btn-danger" onclick="deleteCompany()">Elimina Azienda</button></div>
       </div>
       <div class="content" id="tabContent"></div>
     </div>
@@ -611,7 +622,7 @@ function getAllAlerts(company) {
   getAllDeadlines(company).forEach(x=>{ if(x.days<0) sc.push(x); else if(x.days<=30) ins.push(x); });
   return {scaduti:sc,inScadenza:ins};
 }
-function dotClass(c) { const a=getAllAlerts(c); if(a.scaduti.length>0) return 'dot-red'; if(a.inScadenza.length>0) return 'dot-orange'; if(c.dipendenti&&c.dipendenti.length>0) return 'dot-green'; return 'dot-gray'; }
+function dotClass(c) { if(c.sospesa) return 'dot-gray'; const a=getAllAlerts(c); if(a.scaduti.length>0) return 'dot-red'; if(a.inScadenza.length>0) return 'dot-orange'; if(c.dipendenti&&c.dipendenti.length>0) return 'dot-green'; return 'dot-gray'; }
 
 // NAVIGAZIONE TRA LE SEZIONI
 let currentPage='home';
@@ -633,7 +644,7 @@ function renderSidebar() {
   const filtered=db.aziende.filter(a=>!q||String(a.nome||'').toLowerCase().includes(q)).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'it'));
   const cnt=document.getElementById('sbCount'); if(cnt) cnt.textContent=db.aziende.length;
   if(filtered.length===0){list.innerHTML=`<div style="padding:14px 10px;color:var(--sidebar-text2);font-size:12px;text-align:center;">${q?'Nessun risultato':'Nessuna azienda'}</div>`;return;}
-  list.innerHTML=filtered.map(a=>`<div class="sidebar-item ${a.id===currentCompanyId?'active':''}" onclick="selectCompany('${a.id}')"><span class="dot ${dotClass(a)}"></span><span class="cn">${escH(a.nome)}</span></div>`).join('');
+  list.innerHTML=filtered.map(a=>`<div class="sidebar-item ${a.id===currentCompanyId?'active':''}" onclick="selectCompany('${a.id}')"><span class="dot ${dotClass(a)}"></span><span class="cn"${a.sospesa?' style="opacity:.5;"':''}>${escH(a.nome)}</span>${a.sospesa?'<span class="sb-tag" title="In sospeso">⏸</span>':a.inCorso?'<span class="sb-tag" title="In corso">🔧</span>':''}</div>`).join('');
 }
 function goHome() {
   mostraPagina('home');
@@ -654,6 +665,7 @@ function switchTab(tab) {
 }
 function renderTab() {
   const c=getCompany();if(!c) return;
+  const bs=document.getElementById('btnSospendi'); if(bs){ bs.textContent=c.sospesa?'▶ Riattiva azienda':'⏸ In sospeso'; bs.title=c.sospesa?'Rimetti l\'azienda tra quelle seguite: le scadenze tornano visibili':'Azienda non più seguita o non attiva: i dati restano, le scadenze spariscono dalla home e dagli avvisi'; }
   const el=document.getElementById('tabContent');
   if(currentTab==='overview') renderOverview(c,el);
   else if(currentTab==='dipendenti') renderDipendenti(c,el);
@@ -671,6 +683,7 @@ function renderOverview(c,el) {
   let aHtml='';
   if(al.scaduti.length>0) aHtml+=`<div class="notif-bar"><div class="ni">🚨</div><div class="nc"><div class="nt">SCADUTI — ${al.scaduti.length} elemento/i</div><ul class="nl">${al.scaduti.map(a=>`<li><strong>${a.label}</strong>${a.persona?` — <span style="color:var(--accent)">${a.persona}</span>`:''} — scaduto il ${fDate(a.date)}</li>`).join('')}</ul></div></div>`;
   if(al.inScadenza.length>0) aHtml+=`<div class="warn-bar"><div class="wi">⏰</div><div class="nc"><div class="wt">IN SCADENZA (30 giorni) — ${al.inScadenza.length} elemento/i</div><ul class="wl">${al.inScadenza.map(a=>`<li><strong>${a.label}</strong>${a.persona?` — <span style="color:var(--accent)">${a.persona}</span>`:''} — scade il ${fDate(a.date)} (${a.days}gg)</li>`).join('')}</ul></div></div>`;
+  if(c.sospesa) aHtml=`<div class="sosp-bar"><div style="font-size:20px;">⏸</div><div><strong>Azienda in sospeso${c.sospesaDal?' dal '+fDate(c.sospesaDal):''}</strong><div style="font-size:12px;margin-top:2px;">I dati sono conservati, ma le scadenze non compaiono nella pagina principale e non partono email o avvisi. Premi "▶ Riattiva azienda" quando torna.</div></div></div>`+aHtml;
   el.innerHTML=`
     <div class="company-header">
       <div>
@@ -1063,43 +1076,67 @@ function vaiAScadenza(aid,tab,modal,extra){
   switchTab(tab);
   openModal(modal,extra||undefined);
 }
+let homeView='scadenze'; // scadenze | incorso | sospese
+function setHomeView(v){ homeView=v; renderGlobalDash(); const m=document.querySelector('.main'); if(m) m.scrollTop=0; }
+function oggiISO(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function setInCorso(aid,on){
+  const c=db.aziende.find(a=>a.id===aid); if(!c) return;
+  if(on){ c.inCorso=true; c.inCorsoDal=oggiISO(); } else { delete c.inCorso; delete c.inCorsoDal; }
+  saveDb(); renderSidebar(); renderGlobalDash();
+}
+function toggleSospesa(){
+  const c=getCompany(); if(!c) return;
+  if(!c.sospesa){
+    if(!confirm(`Mettere "${c.nome}" IN SOSPESO?\n\nTutti i dati restano salvati. Le sue scadenze spariscono dalla pagina principale e non partono più email o avvisi, finché non la riattivi.`)) return;
+    c.sospesa=true; c.sospesaDal=oggiISO(); delete c.inCorso; delete c.inCorsoDal;
+  } else { delete c.sospesa; delete c.sospesaDal; }
+  saveDb(); renderSidebar(); renderTab();
+}
+function riattivaDaHome(aid){ const c=db.aziende.find(a=>a.id===aid); if(!c) return; delete c.sospesa; delete c.sospesaDal; saveDb(); renderSidebar(); renderGlobalDash(); }
 function renderGlobalDash(){
   const gd=document.getElementById('globalDashboard');
   gd.style.display='flex'; gd.style.flexDirection='column';
   const el=document.getElementById('globalContent');
-  let nSc=0, nIn=0;
-  const groups=[];
-  db.aziende.forEach(c=>{
-    const items=getAllDeadlines(c).filter(x=>x.days!==null&&x.days<=30);
-    if(!items.length) return;
-    items.sort((a,b)=>a.days-b.days);
-    const sc=items.filter(x=>x.days<0).length; nSc+=sc; nIn+=items.length-sc;
-    groups.push({c,items,sc,min:items[0].days});
-  });
-  // prima le aziende con le scadenze più vecchie, poi quelle che stanno per scadere
-  groups.sort((a,b)=>(a.min-b.min)||String(a.c.nome).localeCompare(String(b.c.nome),'it'));
+  const attive=db.aziende.filter(c=>!c.sospesa), sospese=db.aziende.filter(c=>c.sospesa);
+  const gruppo=c=>{ const items=getAllDeadlines(c).filter(x=>x.days!==null&&x.days<=30).sort((a,b)=>a.days-b.days); const sc=items.filter(x=>x.days<0).length; return {c,items,sc,min:items.length?items[0].days:99999}; };
+  const daGestire=attive.filter(c=>!c.inCorso).map(gruppo).filter(g=>g.items.length);
+  const inCorso=attive.filter(c=>c.inCorso).map(gruppo);
+  let nSc=0,nIn=0; daGestire.forEach(g=>{ nSc+=g.sc; nIn+=g.items.length-g.sc; });
+  const ord=(a,b)=>(a.min-b.min)||String(a.c.nome).localeCompare(String(b.c.nome),'it');
+  daGestire.sort(ord); inCorso.sort(ord);
   const badge=d=>d<0?`<span class="hz-badge r">Scaduta da ${Math.abs(d)} ${Math.abs(d)===1?'giorno':'giorni'}</span>`
     :`<span class="hz-badge y">${d===0?'Scade oggi':d===1?'Scade domani':'Tra '+d+' giorni'}</span>`;
-  const gHtml=groups.map(g=>{
+  const card=(g,inC)=>{
     const c=g.c, nIns=g.items.length-g.sc;
-    return `<div class="hz"><div class="hz-bar" style="background:${g.sc?'var(--red)':'var(--orange)'}"></div><div class="hz-in">
-      <div class="hz-h"><div class="hz-n" onclick="selectCompany('${c.id}')" title="Apri l'azienda">${escH(c.nome)}</div>
-        <div style="display:flex;gap:6px;">${g.sc?`<span class="chip cr">${g.sc} scadut${g.sc===1?'a':'e'}</span>`:''}${nIns?`<span class="chip co">${nIns} in scadenza</span>`:''}</div></div>
+    const col=inC?'var(--blue,#2563eb)':g.sc?'var(--red)':'var(--orange)';
+    return `<div class="hz"><div class="hz-bar" style="background:${col}"></div><div class="hz-in">
+      <div class="hz-h"><div class="hz-n" onclick="selectCompany('${c.id}')" title="Apri l'azienda">${escH(c.nome)}${inC&&c.inCorsoDal?`<span class="hz-dal">in corso dal ${fDate(c.inCorsoDal)}</span>`:''}</div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">${g.sc?`<span class="chip cr">${g.sc} scadut${g.sc===1?'a':'e'}</span>`:''}${nIns?`<span class="chip co">${nIns} in scadenza</span>`:''}${!g.items.length?'<span class="chip cg">✓ Nessuna scadenza aperta</span>':''}
+        ${inC?`<button class="btn-incorso fatto" onclick="setInCorso('${c.id}',false)" title="Lavoro finito: l'azienda torna nella pagina Scadenze (se ha ancora scadenze aperte)">↩ Rimetti nelle scadenze</button>`
+             :`<button class="btn-incorso" onclick="setInCorso('${c.id}',true)" title="Ci stiamo già lavorando: sposta l'azienda nella sezione In corso">🔧 IN CORSO</button>`}</div></div>
       ${g.items.map(a=>`<div class="hz-r" onclick="vaiAScadenza('${c.id}','${a.tab}','${a.modal}','${a.extra}')" title="Apri e aggiorna questa scadenza">
         <span class="hz-dot" style="background:${a.days<0?'var(--red)':'var(--orange)'}"></span>
         <div class="hz-t">${escH(a.label)}${a.persona?` <span class="hz-p">· ${escH(a.persona)}</span>`:''}</div>
         <div class="hz-d">${fDate(a.date)}</div>${badge(a.days)}</div>`).join('')}
       <div class="hz-note"><textarea rows="1" placeholder="📝 Aggiungi una nota su questa azienda…" oninput="salvaNotaHome('${c.id}',this.value);this.style.height='auto';this.style.height=this.scrollHeight+'px'">${escH(c.noteHome||'')}</textarea></div>
     </div></div>`;
-  }).join('');
+  };
   const kpi=(ico,bg,col,v,l)=>`<div class="kpi"><div class="kpi-ico" style="background:${bg};color:${col};">${ico}</div><div><div class="kpi-v" style="color:${col};">${v}</div><div class="kpi-l">${l}</div></div></div>`;
+  const vuoto=(i,t,d)=>`<div class="all-ok"><div class="all-ok-i">${i}</div><div style="font-size:17px;font-weight:800;">${t}</div><div style="font-size:13px;color:var(--text3);margin-top:6px;">${d}</div></div>`;
+  const tab=(k,t,n)=>`<button class="hv-tab ${homeView===k?'on':''}" onclick="setHomeView('${k}')">${t} <span class="hv-n">${n}</span></button>`;
+  let corpo='';
+  if(homeView==='incorso') corpo=inCorso.length?inCorso.map(g=>card(g,true)).join(''):vuoto('🔧','Nessuna azienda in corso','Dalla pagina Scadenze premi "🔧 IN CORSO" sull\'azienda su cui state lavorando.');
+  else if(homeView==='sospese') corpo=sospese.length?`<div class="ver-wrap"><table><thead><tr><th>Azienda</th><th>In sospeso dal</th><th>Dipendenti</th><th></th></tr></thead><tbody>${[...sospese].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'it')).map(c=>`<tr><td><strong class="hz-n" onclick="selectCompany('${c.id}')">${escH(c.nome)}</strong></td><td>${fDate(c.sospesaDal)}</td><td>${(c.dipendenti||[]).length}</td><td style="text-align:right;"><button class="btn btn-secondary" onclick="riattivaDaHome('${c.id}')">▶ Riattiva</button></td></tr>`).join('')}</tbody></table></div>`
+      :vuoto('⏸','Nessuna azienda in sospeso','Per sospendere un\'azienda aprila e premi "⏸ In sospeso" accanto a Elimina Azienda.');
+  else corpo=daGestire.length?daGestire.map(g=>card(g,false)).join(''):vuoto('✓','Tutto in regola',inCorso.length?'Nessun\'altra scadenza da gestire: le aziende su cui state lavorando sono in "In corso".':'Nessuna scadenza scaduta o in arrivo nei prossimi 30 giorni.');
   el.innerHTML=`<div class="page-head"><div><div class="page-title">Scadenze</div><div class="page-sub">Aziende con adempimenti scaduti o in scadenza nei prossimi 30 giorni</div></div></div>
   <div class="kpis">
-    ${kpi('⛔','var(--red-soft)','var(--red)',nSc,'Scadenze già scadute')}
-    ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni')}
-    ${kpi('🏢','#eef4e8','var(--green)',(db.aziende.length-groups.length)+' / '+db.aziende.length,'Aziende in regola')}
+    ${kpi('⛔','var(--red-soft)','var(--red)',nSc,'Scadenze già scadute (da gestire)')}
+    ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni (da gestire)')}
+    ${kpi('🏢','#eef4e8','var(--green)',(attive.length-daGestire.length-inCorso.filter(g=>g.items.length).length)+' / '+attive.length,'Aziende in regola'+(sospese.length?` · ${sospese.length} in sospeso`:''))}
   </div>
-  ${groups.length===0?`<div class="all-ok"><div class="all-ok-i">✓</div><div style="font-size:17px;font-weight:800;">Tutto in regola</div><div style="font-size:13px;color:var(--text3);margin-top:6px;">Nessuna scadenza scaduta o in arrivo nei prossimi 30 giorni.</div></div>`:gHtml}`;
+  <div class="hv-tabs">${tab('scadenze','📋 Da gestire',daGestire.length)}${tab('incorso','🔧 In corso',inCorso.length)}${tab('sospese','⏸ In sospeso',sospese.length)}</div>
+  ${corpo}`;
   el.querySelectorAll('.hz-note textarea').forEach(t=>{ if(t.value){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; } });
 }
 
@@ -1965,7 +2002,7 @@ async function scriviModifiche(){
     delete SYNC.saved[id]; delete SYNC.ver[id];
   }
 }
-function calcScadenze(c){ try{ return getAllDeadlines(c).map(x=>({l:x.label,d:x.date,p:x.persona||null,a:x.anniValidita||null})); }catch(e){ return []; } }
+function calcScadenze(c){ if(c&&c.sospesa) return []; try{ return getAllDeadlines(c).map(x=>({l:x.label,d:x.date,p:x.persona||null,a:x.anniValidita||null})); }catch(e){ return []; } }
 async function scriviAzienda(c,js){
   const dati=JSON.parse(js); const scadenze=calcScadenze(dati);
   if(SYNC.ver[c.id]===undefined){
