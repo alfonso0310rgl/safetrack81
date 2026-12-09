@@ -2533,7 +2533,7 @@ function elaboraExcel(wb,prova){
       set(p,'attestatoData',d2);set(p,'attestatoAnni',s2.anni);set(p,'attestatoScadenza',s2.scad);}
     cnt.fig++;});
 
-  const DOCK=[[/^dvr|valutazione dei rischi/,'dvr'],[/riunione/,'verbaleRiunione'],[/evacuazion/,'verbaleEvacuazione'],[/autorizzazione.*emission/,'autorizzazioneEmissioni'],[/monitoraggio.*emission/,'monitoraggioEmissioni']];
+  const DOCK=[[/^dvr|valutazione dei rischi/,'dvr'],[/riunione/,'verbaleRiunione'],[/evacuazion|evcuazion|evacazion/,'verbaleEvacuazione'],[/autorizzazione.*emission/,'autorizzazioneEmissioni'],[/monitoraggio.*emission/,'monitoraggioEmissioni']];
   xFoglio(wb,'document').forEach(o=>{const az=xCol(o,'azienda');if(!xTxt(az)||esempio(az))return;
     const nome=xTxt(xCol(o,'documento'));if(!nome){salta(o,'manca il nome del documento');return;}
     const c=trovaAz(az,'',true),k=(DOCK.find(([re])=>re.test(xNorm(nome)))||[])[1];

@@ -238,7 +238,7 @@ def leggi(path):
             elif dafare: AVVISI.append(f'{ctx}: DVR {("Rev. " + mr[1]) if mr else ""} indicato "DA FARE" — non importato')
         elif 'riunioneperiodica' in L:
             if data: R['doc'].append(['Verbale Riunione Periodica', data, None, None, nota])
-        elif 'evacuazione' in L:
+        elif re.search(r'eva?c?u?azione', L) and 'prova' in L or 'evacuazione' in L:
             if data: R['doc'].append(['Verbale Prova Evacuazione', data, None, None, nota])
         elif re.match(r'(?i)^(il|la|i|le)\s+dipend', lab):
             AVVISI.append(f'{ctx}: nota nel Word — {t}'); continue
