@@ -319,7 +319,10 @@ def leggi(path):
             col = lambda *ks: next((j for j, h in enumerate(head) for k in ks if h.startswith(k)), None)
             iN = col('nominativ'); iCF = col('codic'); iDN = col('datadinascita'); iLN = col('luogodinascita', 'logodinascita')
             iDA = col('dataassunzione', 'datainizio'); iM = col('mansione'); iF = col('form'); iI = col('inform'); iD = col('dpi'); iV = col('visit'); iH = col('haccp')
-            liv = rischio(' '.join(head[iF:iF + 1])) if iF is not None else ''
+            liv = ''
+            if iF is not None:
+                hf = head[iF]
+                liv = rischio(' '.join(rows[0][iF - offset]) if iF - offset >= 0 and inizio == 1 else '') or next((('Rischio ' + k) for k in ('alto', 'medio', 'basso') if hf.endswith(k)), '')
             liv = liv or liv_ateco or 'Rischio alto'
             dup_tab = []
             for k in range(inizio, len(rows)):
