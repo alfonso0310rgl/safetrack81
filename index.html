@@ -1144,7 +1144,11 @@ function renderGlobalDash(){
 const TIPI_VER=['Impianto di messa a terra','Scariche atmosferiche','Luoghi con pericolo di esplosione','Apparecchi di sollevamento','Ascensori e montacarichi','Apparecchi a pressione'];
 let VER={lista:[],caricate:false,q:'',anno:'',tipo:'',stato:'',errore:''};
 function verNum(x){ if(x===null||x===undefined||x==='') return null; const n=parseFloat(String(x).replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); return isNaN(n)?null:n; }
-function fEuro(n){ return (n===null||n===undefined)?'—':Number(n).toLocaleString('it-IT',{style:'currency',currency:'EUR'}); }
+function fEuro(n){
+  if(n===null||n===undefined||isNaN(n)) return '—';
+  const c=Math.round(Math.abs(Number(n))*100), e=String(Math.floor(c/100)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  return (n<0?'-':'')+e+','+String(c%100).padStart(2,'0')+' €';
+}
 function verKey(x){ return String(x||'').trim().toLowerCase(); }
 function verCompenso(r){ const i=verNum(r.importo), p=verNum(r.percentuale); return (i===null||p===null)?null:Math.round(i*p)/100; }
 function verRinnovata(r){
@@ -1198,10 +1202,11 @@ function renderVerifiche(){
   const ord={scaduta:0,inscadenza:1,ok:2,nd:3,rinnovata:4};
   lista.sort((a,b)=>(ord[verStato(a)]-ord[verStato(b)])||String(a.scadenza||'9').localeCompare(String(b.scadenza||'9'))||String(a.azienda||'').localeCompare(String(b.azienda||''),'it'));
   const nSc=VER.lista.filter(r=>verStato(r)==='scaduta').length, nIn=VER.lista.filter(r=>verStato(r)==='inscadenza').length;
-  const annoK=VER.anno||String(new Date().getFullYear());
-  const dellAnno=VER.lista.filter(r=>String(r.dataVerifica||'').slice(0,4)===annoK);
-  const somma=(arr,f)=>arr.reduce((t,r)=>t+(f(r)||0),0);
-  const compAnno=somma(dellAnno,verCompenso), impAnno=somma(dellAnno,r=>verNum(r.importo)), daInc=somma(dellAnno.filter(r=>!r.incassato),verCompenso);
+  // somme in centesimi, sulle stesse verifiche mostrate in tabella: sopra e sotto coincidono sempre
+  const somma=(arr,f)=>arr.reduce((t,r)=>t+Math.round((f(r)||0)*100),0)/100;
+  const filtro=VER.anno||VER.tipo||VER.stato||VER.q;
+  const compAnno=somma(lista,verCompenso), impAnno=somma(lista,r=>verNum(r.importo)), daInc=somma(lista.filter(r=>!r.incassato),verCompenso);
+  const etComp=(VER.anno?'Compensi '+VER.anno:'Compensi totali')+(filtro&&!(VER.anno&&!VER.tipo&&!VER.stato&&!VER.q)?' (con i filtri attivi)':'');
   const kpi=(ico,bg,col,v,l)=>`<div class="kpi"><div class="kpi-ico" style="background:${bg};color:${col};">${ico}</div><div><div class="kpi-v" style="color:${col};">${v}</div><div class="kpi-l">${l}</div></div></div>`;
   const chip=r=>{ const st=verStato(r); if(st==='rinnovata') return '<span class="chip cx">↻ Rinnovata</span>'; return statusChip(r.scadenza); };
   const opt=(val,txt,sel)=>`<option value="${escH(val)}" ${sel===val?'selected':''}>${escH(txt)}</option>`;
@@ -1222,7 +1227,7 @@ function renderVerifiche(){
   <div class="kpis">
     ${kpi('⛔','var(--red-soft)','var(--red)',nSc,'Verifiche scadute')}
     ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni')}
-    ${kpi('💶','#eef4e8','var(--green)',fEuro(compAnno),`Compensi ${annoK} · su ${fEuro(impAnno)} di verifiche${daInc?` · da incassare ${fEuro(daInc)}`:''}`)}
+    ${kpi('💶','#eef4e8','var(--green)',fEuro(compAnno),`${etComp} · su ${fEuro(impAnno)} di verifiche · da incassare ${fEuro(daInc)}`)}
   </div>
   <div class="ver-filtri">
     <input type="text" id="ver_q" placeholder="🔎 Cerca azienda, codice impianto…" value="${escH(VER.q)}" oninput="VER.q=this.value;renderVerifiche()" style="flex:1;min-width:220px;">
