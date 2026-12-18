@@ -295,8 +295,17 @@
   .ver-wrap tfoot td { font-weight:800; background:var(--bg3); }
   .ver-imp { font-size:11px; color:var(--text3); margin-top:2px; }
   .ver-comp { background:var(--bg3); border:1px solid var(--border2); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
-  .home-search { display:flex; gap:8px; margin:0 0 14px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0; }
-  .home-search input { flex:1; font-size:14px; padding:10px 12px; }
+  .hv-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:4px 0 14px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0; }
+  .hv-bar .hv-tabs { margin:0; }
+  .home-search { position:relative; margin-left:auto; flex:0 1 340px; min-width:220px; }
+  .home-search svg { position:absolute; left:13px; top:50%; transform:translateY(-50%); color:var(--text3); pointer-events:none; }
+  .home-search input { width:100%; border:1px solid var(--border2); background:#fff; border-radius:999px; padding:8px 34px 8px 36px; font-size:13px; font-family:inherit; color:var(--text); outline:none; transition:border-color .15s, box-shadow .15s; }
+  .home-search input::placeholder { color:var(--text3); }
+  .home-search input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  .home-search input::-webkit-search-cancel-button { display:none; }
+  .home-search .hs-x { position:absolute; right:8px; top:50%; transform:translateY(-50%); width:22px; height:22px; border:none; border-radius:50%; background:var(--bg3); color:var(--text2); font-size:11px; cursor:pointer; line-height:22px; padding:0; }
+  .home-search .hs-x:hover { background:var(--accent-soft); color:var(--accent); }
+  @media (max-width:700px){ .home-search { margin-left:0; flex:1 1 100%; } }
   .hv-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 14px; }
   .hv-tab { border:1px solid var(--border2); background:#fff; color:var(--text2); border-radius:999px; padding:7px 14px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
   .hv-tab.on { background:var(--accent); border-color:var(--accent); color:#fff; }
@@ -1151,8 +1160,8 @@ function renderGlobalDash(){
     ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni (da gestire)')}
     ${kpi('🏢','#eef4e8','var(--green)',(attive.length-daGestireTutte.length-inCorso.filter(g=>g.items.length).length)+' / '+attive.length,'Aziende in regola'+(sospeseTutte.length?` · ${sospeseTutte.length} in sospeso`:''))}
   </div>
-  <div class="hv-tabs">${tab('scadenze','📋 Da gestire',cerca?dgF.length:daGestire.length)}${tab('incorso','🔧 In corso',cerca?icF.length:inCorso.length)}${tab('sospese','⏸ In sospeso',sospese.length)}</div>
-  <div class="home-search"><input type="search" id="home_q" placeholder="🔎 Cerca azienda (nome, P.IVA o lavoratore)…" value="${escH(homeQ)}" oninput="cercaHome(this.value)" onkeydown="if(event.key==='Escape'){this.value='';cercaHome('');}" autocomplete="off">${cerca?`<button class="btn btn-secondary" onclick="cercaHome('')">✕ Pulisci</button>`:''}</div>
+  <div class="hv-bar"><div class="hv-tabs">${tab('scadenze','📋 Da gestire',cerca?dgF.length:daGestire.length)}${tab('incorso','🔧 In corso',cerca?icF.length:inCorso.length)}${tab('sospese','⏸ In sospeso',sospese.length)}</div>
+  <div class="home-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="home_q" placeholder="Cerca azienda, P.IVA o lavoratore" value="${escH(homeQ)}" oninput="cercaHome(this.value)" onkeydown="if(event.key==='Escape'){this.value='';cercaHome('');}" autocomplete="off">${cerca?`<button class="hs-x" title="Pulisci la ricerca" onclick="cercaHome('')">✕</button>`:''}</div></div>
   ${corpo}`;
   if(foc){ const i=document.getElementById('home_q'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
   el.querySelectorAll('.hz-note textarea').forEach(t=>{ if(t.value){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; } });
