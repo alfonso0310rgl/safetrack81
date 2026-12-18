@@ -295,6 +295,8 @@
   .ver-wrap tfoot td { font-weight:800; background:var(--bg3); }
   .ver-imp { font-size:11px; color:var(--text3); margin-top:2px; }
   .ver-comp { background:var(--bg3); border:1px solid var(--border2); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
+  .home-search { display:flex; gap:8px; margin:0 0 14px; position:sticky; top:0; z-index:5; background:var(--bg); padding:6px 0; }
+  .home-search input { flex:1; font-size:14px; padding:10px 12px; }
   .hv-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 14px; }
   .hv-tab { border:1px solid var(--border2); background:#fff; color:var(--text2); border-radius:999px; padding:7px 14px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
   .hv-tab.on { background:var(--accent); border-color:var(--accent); color:#fff; }
@@ -1077,6 +1079,13 @@ function vaiAScadenza(aid,tab,modal,extra){
   openModal(modal,extra||undefined);
 }
 let homeView='scadenze'; // scadenze | incorso | sospese
+let homeQ='';
+function cercaHome(v){ homeQ=v; renderGlobalDash(); }
+function homeMatch(c,items){
+  const q=normTxt(homeQ).trim(); if(!q) return true;
+  const testo=normTxt([c.nome,c.piva,...(items||[]).map(a=>a.persona||'')].join(' '));
+  return q.split(/\s+/).every(w=>testo.includes(w));
+}
 function setHomeView(v){ homeView=v; renderGlobalDash(); const m=document.querySelector('.main'); if(m) m.scrollTop=0; }
 function oggiISO(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function setInCorso(aid,on){
@@ -1097,11 +1106,16 @@ function renderGlobalDash(){
   const gd=document.getElementById('globalDashboard');
   gd.style.display='flex'; gd.style.flexDirection='column';
   const el=document.getElementById('globalContent');
-  const attive=db.aziende.filter(c=>!c.sospesa), sospese=db.aziende.filter(c=>c.sospesa);
+  const foc=document.activeElement&&document.activeElement.id==='home_q';
+  const attive=db.aziende.filter(c=>!c.sospesa), sospeseTutte=db.aziende.filter(c=>c.sospesa);
   const gruppo=c=>{ const items=getAllDeadlines(c).filter(x=>x.days!==null&&x.days<=30).sort((a,b)=>a.days-b.days); const sc=items.filter(x=>x.days<0).length; return {c,items,sc,min:items.length?items[0].days:99999}; };
   const daGestire=attive.filter(c=>!c.inCorso).map(gruppo).filter(g=>g.items.length);
   const inCorso=attive.filter(c=>c.inCorso).map(gruppo);
   let nSc=0,nIn=0; daGestire.forEach(g=>{ nSc+=g.sc; nIn+=g.items.length-g.sc; });
+  const daGestireTutte=daGestire.slice(), inCorsoTutte=inCorso.slice();
+  const sospese=sospeseTutte.filter(c=>homeMatch(c));
+  const filtra=arr=>arr.filter(g=>homeMatch(g.c,g.items));
+  const dgF=filtra(daGestire), icF=filtra(inCorso);
   const ord=(a,b)=>(a.min-b.min)||String(a.c.nome).localeCompare(String(b.c.nome),'it');
   daGestire.sort(ord); inCorso.sort(ord);
   const badge=d=>d<0?`<span class="hz-badge r">Scaduta da ${Math.abs(d)} ${Math.abs(d)===1?'giorno':'giorni'}</span>`
@@ -1125,18 +1139,22 @@ function renderGlobalDash(){
   const vuoto=(i,t,d)=>`<div class="all-ok"><div class="all-ok-i">${i}</div><div style="font-size:17px;font-weight:800;">${t}</div><div style="font-size:13px;color:var(--text3);margin-top:6px;">${d}</div></div>`;
   const tab=(k,t,n)=>`<button class="hv-tab ${homeView===k?'on':''}" onclick="setHomeView('${k}')">${t} <span class="hv-n">${n}</span></button>`;
   let corpo='';
-  if(homeView==='incorso') corpo=inCorso.length?inCorso.map(g=>card(g,true)).join(''):vuoto('🔧','Nessuna azienda in corso','Dalla pagina Scadenze premi "🔧 IN CORSO" sull\'azienda su cui state lavorando.');
+  const nessunRis=`<div class="all-ok"><div class="all-ok-i">🔎</div><div style="font-size:17px;font-weight:800;">Nessuna azienda trovata per "${escH(homeQ)}"</div><div style="font-size:13px;color:var(--text3);margin-top:6px;">Controlla il nome o cerca nelle altre schede.</div></div>`;
+  const cerca=homeQ.trim();
+  if(homeView==='incorso') corpo=icF.length?icF.map(g=>card(g,true)).join(''):cerca&&inCorso.length?nessunRis:vuoto('🔧','Nessuna azienda in corso','Dalla pagina Scadenze premi "🔧 IN CORSO" sull\'azienda su cui state lavorando.');
   else if(homeView==='sospese') corpo=sospese.length?`<div class="ver-wrap"><table><thead><tr><th>Azienda</th><th>In sospeso dal</th><th>Dipendenti</th><th></th></tr></thead><tbody>${[...sospese].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'it')).map(c=>`<tr><td><strong class="hz-n" onclick="selectCompany('${c.id}')">${escH(c.nome)}</strong></td><td>${fDate(c.sospesaDal)}</td><td>${(c.dipendenti||[]).length}</td><td style="text-align:right;"><button class="btn btn-secondary" onclick="riattivaDaHome('${c.id}')">▶ Riattiva</button></td></tr>`).join('')}</tbody></table></div>`
-      :vuoto('⏸','Nessuna azienda in sospeso','Per sospendere un\'azienda aprila e premi "⏸ In sospeso" accanto a Elimina Azienda.');
-  else corpo=daGestire.length?daGestire.map(g=>card(g,false)).join(''):vuoto('✓','Tutto in regola',inCorso.length?'Nessun\'altra scadenza da gestire: le aziende su cui state lavorando sono in "In corso".':'Nessuna scadenza scaduta o in arrivo nei prossimi 30 giorni.');
+      :cerca&&sospeseTutte.length?nessunRis:vuoto('⏸','Nessuna azienda in sospeso','Per sospendere un\'azienda aprila e premi "⏸ In sospeso" accanto a Elimina Azienda.');
+  else corpo=dgF.length?dgF.map(g=>card(g,false)).join(''):cerca&&daGestire.length?nessunRis:vuoto('✓','Tutto in regola',inCorso.length?'Nessun\'altra scadenza da gestire: le aziende su cui state lavorando sono in "In corso".':'Nessuna scadenza scaduta o in arrivo nei prossimi 30 giorni.');
   el.innerHTML=`<div class="page-head"><div><div class="page-title">Scadenze</div><div class="page-sub">Aziende con adempimenti scaduti o in scadenza nei prossimi 30 giorni</div></div></div>
   <div class="kpis">
     ${kpi('⛔','var(--red-soft)','var(--red)',nSc,'Scadenze già scadute (da gestire)')}
     ${kpi('⏳','var(--yellow-soft)','#ca8a04',nIn,'In scadenza entro 30 giorni (da gestire)')}
-    ${kpi('🏢','#eef4e8','var(--green)',(attive.length-daGestire.length-inCorso.filter(g=>g.items.length).length)+' / '+attive.length,'Aziende in regola'+(sospese.length?` · ${sospese.length} in sospeso`:''))}
+    ${kpi('🏢','#eef4e8','var(--green)',(attive.length-daGestireTutte.length-inCorso.filter(g=>g.items.length).length)+' / '+attive.length,'Aziende in regola'+(sospeseTutte.length?` · ${sospeseTutte.length} in sospeso`:''))}
   </div>
-  <div class="hv-tabs">${tab('scadenze','📋 Da gestire',daGestire.length)}${tab('incorso','🔧 In corso',inCorso.length)}${tab('sospese','⏸ In sospeso',sospese.length)}</div>
+  <div class="hv-tabs">${tab('scadenze','📋 Da gestire',cerca?dgF.length:daGestire.length)}${tab('incorso','🔧 In corso',cerca?icF.length:inCorso.length)}${tab('sospese','⏸ In sospeso',sospese.length)}</div>
+  <div class="home-search"><input type="search" id="home_q" placeholder="🔎 Cerca azienda (nome, P.IVA o lavoratore)…" value="${escH(homeQ)}" oninput="cercaHome(this.value)" onkeydown="if(event.key==='Escape'){this.value='';cercaHome('');}" autocomplete="off">${cerca?`<button class="btn btn-secondary" onclick="cercaHome('')">✕ Pulisci</button>`:''}</div>
   ${corpo}`;
+  if(foc){ const i=document.getElementById('home_q'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
   el.querySelectorAll('.hz-note textarea').forEach(t=>{ if(t.value){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; } });
 }
 
